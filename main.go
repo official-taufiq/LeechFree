@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"io"
 	"log"
 	"net/url"
@@ -39,19 +40,22 @@ func main() {
 		log.Fatal(err)
 	}
 
+	peerID := make([]byte, 20)
+	rand.Read(peerID)
+
 	switch u.Scheme {
 	case "http":
-		err := httpconn.Connect(u, metaInfo)
+		err := httpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}
 	case "https":
-		err := httpconn.Connect(u, metaInfo)
+		err := httpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}
 	case "udp":
-		err := udpconn.Connect(u, metaInfo)
+		err := udpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}

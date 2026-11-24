@@ -2,7 +2,6 @@
 package httpconn
 
 import (
-	"crypto/rand"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,13 +12,10 @@ import (
 	"github.com/official-taufiq/LeechFree/torrent"
 )
 
-func Connect(u *url.URL, t *torrent.MetaInfo) error {
+func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) error {
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 	}
-
-	peerID := make([]byte, 20)
-	rand.Read(peerID)
 
 	v := url.Values{}
 	v.Add("info_hash", string(t.InfoHash[:]))
