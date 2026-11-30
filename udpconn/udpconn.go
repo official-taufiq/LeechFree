@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"time"
@@ -13,59 +14,74 @@ import (
 	"github.com/official-taufiq/LeechFree/torrent"
 )
 
-func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) error {
-	const protocolID uint64 = 0x41727101980
+const (
+	udpProtocolID  = 0x41727101980
+	actionConnect  = 0
+	actionAnnounce = 1
+	actionError    = 3
+)
 
-	udpAddr, err := net.ResolveUDPAddr("udp", u.String())
+type AnnouceRes struct {
+	Leechers uint32
+	Seeders  uint32
+	Peers    []net.TCPAddr
+}
+
+func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*AnnouceRes, error) {
+	udpAddr, err := net.ResolveUDPAddr("udp", u.Host)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	UDPconn, err := net.DialUDP("udp", nil, udpAddr)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer UDPconn.Close()
 
 	if err := UDPconn.SetReadDeadline(time.Now().Add(time.Second * 10)); err != nil {
-		return err
+		return nil, err
 	}
 
 	var txID uint32
 	if err = binary.Read(rand.Reader, binary.BigEndian, &txID); err != nil {
-		return err
+		return nil, err
 	}
 
 	req := new(bytes.Buffer)
-	_ = binary.Write(req, binary.BigEndian, protocolID)
-	_ = binary.Write(req, binary.BigEndian, uint32(0))
+	_ = binary.Write(req, binary.BigEndian, uint64(udpProtocolID))
+	_ = binary.Write(req, binary.BigEndian, uint32(actionConnect))
 	_ = binary.Write(req, binary.BigEndian, txID)
 
 	if _, err = UDPconn.Write(req.Bytes()); err != nil {
-		return err
+		return nil, err
 	}
 
 	resp := make([]byte, 16)
 
 	n, err := UDPconn.Read(resp)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if n < 16 {
-		return errors.New("invalid response from announce")
+		return nil, errors.New("invalid response from announce")
 	}
 	resAction := binary.BigEndian.Uint32(resp[0:4])
 	resTxID := binary.BigEndian.Uint32(resp[4:8])
 	connID := binary.BigEndian.Uint64(resp[8:16])
 
 	if resTxID != txID || resAction != 0 {
-		return errors.New("invalid connect response from header")
+		return nil, errors.New("invalid connect response from header")
 	}
-	addr, err := updAnnounce(UDPconn, connID, t, peerID, 6887)
-	return nil
+	annouceRes, err := updAnnounce(UDPconn, connID, t, peerID, 6887)
+	if err != nil {
+		return nil, err
+	}
+
+	return annouceRes, nil
 }
 
-func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerID []byte, port uint16) ([]net.TCPAddr, error) {
+func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerID []byte, port uint16) (*AnnouceRes, error) {
 	var txID uint32
 	if err := binary.Read(rand.Reader, binary.BigEndian, &txID); err != nil {
 		return nil, err
@@ -73,7 +89,7 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 
 	req := new(bytes.Buffer)
 	_ = binary.Write(req, binary.BigEndian, connID)
-	_ = binary.Write(req, binary.BigEndian, uint32(1))
+	_ = binary.Write(req, binary.BigEndian, uint32(actionAnnounce))
 	_ = binary.Write(req, binary.BigEndian, txID)
 	req.Write(t.InfoHash[:])
 	req.Write(peerID[:])
@@ -82,9 +98,54 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 	_ = binary.Write(req, binary.BigEndian, uint64(0))
 	_ = binary.Write(req, binary.BigEndian, uint32(2))
 	_ = binary.Write(req, binary.BigEndian, uint32(0))
-	_ = binary.Write(req, binary.BigEndian, 1234)
+	_ = binary.Write(req, binary.BigEndian, uint32(1234))
 	_ = binary.Write(req, binary.BigEndian, int32(-1))
 	_ = binary.Write(req, binary.BigEndian, port)
 
-	return nil, nil
+	if _, err := UDPconn.Write(req.Bytes()); err != nil {
+		return nil, err
+	}
+
+	b := make([]byte, 2048)
+
+	n, err := UDPconn.Read(b)
+	if err != nil {
+		return nil, err
+	}
+
+	if n < 20 {
+		return nil, errors.New("short announce response")
+	}
+
+	resAction := binary.BigEndian.Uint32(b[0:4])
+	resTxID := binary.BigEndian.Uint32(b[4:8])
+	if resAction == actionError {
+		if resTxID != txID {
+			return nil, errors.New("mismatched announce response")
+		}
+		return nil, fmt.Errorf("tracker returned error: %s", string(b[8:n]))
+	}
+
+	if resAction != actionAnnounce || resTxID != txID {
+		return nil, errors.New("mismatched annouce response")
+	}
+
+	leechers := binary.BigEndian.Uint32(b[12:16])
+	seeders := binary.BigEndian.Uint32(b[16:20])
+	peerBytes := b[20:n]
+	numPeers := len(peerBytes) / 6
+	peers := make([]net.TCPAddr, 0, numPeers)
+
+	for i := range numPeers {
+		offset := i * 6
+		ip := net.IP(peerBytes[offset : offset+4])
+		p := binary.BigEndian.Uint16(peerBytes[offset+4 : offset+6])
+		peers = append(peers, net.TCPAddr{IP: ip, Port: int(p)})
+	}
+	annouceRes := &AnnouceRes{
+		Leechers: leechers,
+		Seeders:  seeders,
+		Peers:    peers,
+	}
+	return annouceRes, nil
 }

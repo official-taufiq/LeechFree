@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"fmt"
 	"io"
 	"log"
 	"net/url"
@@ -14,7 +15,11 @@ import (
 )
 
 func main() {
-	file, err := os.Open("../Inglourious Basterds (2009) [2160p] [BluRay] [x265] [10bit] [5.1] [YTS.MX].torrent")
+	fileName := os.Args[1]
+	if fileName == "" {
+		log.Fatal("enter file path")
+	}
+	file, err := os.Open(fileName)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -45,20 +50,25 @@ func main() {
 
 	switch u.Scheme {
 	case "http":
-		err := httpconn.Connect(u, metaInfo, peerID)
+		announceRes, err := httpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}
+		fmt.Print(announceRes)
 	case "https":
-		err := httpconn.Connect(u, metaInfo, peerID)
+		announceRes, err := httpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}
+		fmt.Print(announceRes)
 	case "udp":
-		err := udpconn.Connect(u, metaInfo, peerID)
+		announceRes, err := udpconn.Connect(u, metaInfo, peerID)
 		if err != nil {
 			log.Fatal(err)
 		}
+		fmt.Println(announceRes.Leechers)
+		fmt.Println(announceRes.Seeders)
+
 	default:
 		log.Fatalf("invalid Scheme:%s, only supports http & udp", u.Scheme)
 	}
