@@ -24,6 +24,7 @@ const (
 type AnnouceRes struct {
 	Leechers uint32
 	Seeders  uint32
+	Interval uint32
 	Peers    []net.TCPAddr
 }
 
@@ -130,8 +131,10 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 		return nil, errors.New("mismatched annouce response")
 	}
 
+	interval := binary.BigEndian.Uint32(b[8:12])
 	leechers := binary.BigEndian.Uint32(b[12:16])
 	seeders := binary.BigEndian.Uint32(b[16:20])
+
 	peerBytes := b[20:n]
 	numPeers := len(peerBytes) / 6
 	peers := make([]net.TCPAddr, 0, numPeers)
@@ -145,6 +148,7 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 	annouceRes := &AnnouceRes{
 		Leechers: leechers,
 		Seeders:  seeders,
+		Interval: interval,
 		Peers:    peers,
 	}
 	return annouceRes, nil
