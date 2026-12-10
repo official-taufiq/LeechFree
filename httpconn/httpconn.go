@@ -4,22 +4,16 @@ package httpconn
 import (
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
+	"github.com/official-taufiq/LeechFree/announceres"
 	"github.com/official-taufiq/LeechFree/torrent"
 )
 
-type AnnounceRes struct {
-	Leechers int32
-	Seeders  int32
-	Peers    []*net.TCPAddr
-}
-
-func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*AnnounceRes, error) {
+func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*announceres.AnnounceRes, error) {
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 	}

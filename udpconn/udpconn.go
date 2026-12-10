@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/official-taufiq/LeechFree/announceres"
 	"github.com/official-taufiq/LeechFree/torrent"
 )
 
@@ -21,13 +22,7 @@ const (
 	actionError    = 3
 )
 
-type AnnouceRes struct {
-	Leechers uint32
-	Seeders  uint32
-	Peers    []net.TCPAddr
-}
-
-func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*AnnouceRes, error) {
+func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*announceres.AnnounceRes, error) {
 	udpAddr, err := net.ResolveUDPAddr("udp", u.Host)
 	if err != nil {
 		return nil, err
@@ -73,7 +68,7 @@ func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*AnnouceRes, error
 	if resTxID != txID || resAction != 0 {
 		return nil, errors.New("invalid connect response from header")
 	}
-	annouceRes, err := updAnnounce(UDPconn, connID, t, peerID, 6887)
+	annouceRes, err := updAnnounce(UDPconn, connID, t, peerID, 6887, uint32(2))
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +76,7 @@ func Connect(u *url.URL, t *torrent.MetaInfo, peerID []byte) (*AnnouceRes, error
 	return annouceRes, nil
 }
 
-func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerID []byte, port uint16) (*AnnouceRes, error) {
+func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerID []byte, port uint16, event uint32) (*announceres.AnnounceRes, error) {
 	var txID uint32
 	if err := binary.Read(rand.Reader, binary.BigEndian, &txID); err != nil {
 		return nil, err
@@ -96,7 +91,7 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 	_ = binary.Write(req, binary.BigEndian, uint64(0))
 	_ = binary.Write(req, binary.BigEndian, uint64(t.Info.Length))
 	_ = binary.Write(req, binary.BigEndian, uint64(0))
-	_ = binary.Write(req, binary.BigEndian, uint32(2))
+	_ = binary.Write(req, binary.BigEndian, uint32(event))
 	_ = binary.Write(req, binary.BigEndian, uint32(0))
 	_ = binary.Write(req, binary.BigEndian, uint32(1234))
 	_ = binary.Write(req, binary.BigEndian, int32(-1))
@@ -132,6 +127,7 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 
 	leechers := binary.BigEndian.Uint32(b[12:16])
 	seeders := binary.BigEndian.Uint32(b[16:20])
+	interval := time.Duration(binary.BigEndian.Uint32(b[8:12])) * time.Second
 	peerBytes := b[20:n]
 	numPeers := len(peerBytes) / 6
 	peers := make([]net.TCPAddr, 0, numPeers)
@@ -142,9 +138,10 @@ func updAnnounce(UDPconn *net.UDPConn, connID uint64, t *torrent.MetaInfo, peerI
 		p := binary.BigEndian.Uint16(peerBytes[offset+4 : offset+6])
 		peers = append(peers, net.TCPAddr{IP: ip, Port: int(p)})
 	}
-	annouceRes := &AnnouceRes{
+	annouceRes := &announceres.AnnounceRes{
 		Leechers: leechers,
 		Seeders:  seeders,
+		Interval: interval,
 		Peers:    peers,
 	}
 	return annouceRes, nil

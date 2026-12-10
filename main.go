@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 
+	"github.com/official-taufiq/LeechFree/announceres"
 	"github.com/official-taufiq/LeechFree/bencode"
 	"github.com/official-taufiq/LeechFree/httpconn"
 	"github.com/official-taufiq/LeechFree/torrent"
@@ -40,36 +41,29 @@ func main() {
 		log.Fatal(err)
 	}
 
-	u, err := url.Parse(metaInfo.Announce)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	peerID := make([]byte, 20)
 	rand.Read(peerID)
 
-	switch u.Scheme {
-	case "http":
-		announceRes, err := httpconn.Connect(u, metaInfo, peerID)
-		if err != nil {
-			log.Fatal(err)
-		}
-		fmt.Print(announceRes)
-	case "https":
-		announceRes, err := httpconn.Connect(u, metaInfo, peerID)
-		if err != nil {
-			log.Fatal(err)
-		}
-		fmt.Print(announceRes)
-	case "udp":
-		announceRes, err := udpconn.Connect(u, metaInfo, peerID)
-		if err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println(announceRes.Leechers)
-		fmt.Println(announceRes.Seeders)
+	announceRes, err := Announce(metaInfo, peerID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(announceRes.Leechers)
+	fmt.Println(announceRes.Seeders)
+}
 
+func Announce(t *torrent.MetaInfo, peerID []byte) (*announceres.AnnounceRes, error) {
+	u, err := url.Parse(t.Announce)
+	if err != nil {
+		return nil, err
+	}
+
+	switch u.Scheme {
+	case "http", "https":
+		return httpconn.Connect(u, t, peerID)
+	case "udp":
+		return udpconn.Connect(u, t, peerID)
 	default:
-		log.Fatalf("invalid Scheme:%s, only supports http & udp", u.Scheme)
+		return nil, fmt.Errorf("unsupported tracker protocol:%s", u.Scheme)
 	}
 }
