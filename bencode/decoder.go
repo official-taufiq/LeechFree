@@ -120,7 +120,7 @@ func InfoHashBytes(b []byte) ([]byte, error) {
 	}
 
 	rest := b[1:]
-	for len(rest) > 0 || rest[0] != 'e' {
+	for len(rest) > 0 && rest[0] != 'e' {
 		key, remaining1, err := stringParser(rest)
 		if err != nil {
 			return nil, errMalformed

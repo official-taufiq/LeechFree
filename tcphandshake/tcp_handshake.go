@@ -20,22 +20,23 @@ type PeerClient struct {
 	InfoHash [20]byte
 }
 
-func Connect(addr net.TCPAddr, peerID []byte, t *torrent.MetaInfo) error {
-	const pstr = "BitTorent protocol"
+func Connect(addr net.TCPAddr, peerID []byte, t *torrent.MetaInfo) (*PeerClient, error) {
+	const pstr = "BitTorrent protocol"
 	b := serialize(pstr, peerID, t.InfoHash[:])
 
 	conn, err := net.DialTimeout("tcp", addr.String(), time.Second*3)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = conn.SetDeadline(time.Now().Add(time.Second * 10)); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err = conn.Write(b); err != nil {
-		return err
+		return nil, err
 	}
-	if err = readHandshake(conn, peerID, t.InfoHash[:]); err != nil {
-		return err
+	clientPeerID, err := readHandshake(conn, t.InfoHash[:])
+	if err != nil {
+		return nil, err
 	}
 
 	bfLen := ((len(t.Info.Pieces) / 20) + 7) / 8
@@ -43,18 +44,18 @@ func Connect(addr net.TCPAddr, peerID []byte, t *torrent.MetaInfo) error {
 		Conn:     conn,
 		Choked:   true, // All peers start choked by protocol spec
 		Bitfield: make(message.Bitfield, bfLen),
-		PeerID:   [20]byte(peerID),
+		PeerID:   [20]byte(clientPeerID),
 		InfoHash: t.InfoHash,
 	}
 	if err = c.SendInterested(); err != nil {
 		conn.Close()
-		return err
+		return nil, err
 	}
 	for c.Choked {
 		msg, err := message.Read(c.Conn)
 		if err != nil {
 			conn.Close()
-			return fmt.Errorf("failed during unchoke wait: %w", err)
+			return nil, fmt.Errorf("failed during unchoke wait: %w", err)
 		}
 		if msg == nil {
 			continue // Keep-alive
@@ -78,7 +79,7 @@ func Connect(addr net.TCPAddr, peerID []byte, t *torrent.MetaInfo) error {
 
 	// Clear setup deadline (workers will set per-piece deadlines during downloads)
 	_ = conn.SetDeadline(time.Time{})
-	return nil
+	return c, nil
 }
 
 func serialize(pstr string, peerID, infoHash []byte) []byte {
@@ -93,23 +94,20 @@ func serialize(pstr string, peerID, infoHash []byte) []byte {
 	return buf
 }
 
-func readHandshake(conn net.Conn, peerID, infoHash []byte) error {
+func readHandshake(conn net.Conn, infoHash []byte) ([]byte, error) {
 	handshakeBuf := make([]byte, 68)
 	n, err := conn.Read(handshakeBuf)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if n < 68 {
-		return errors.New("handshake return length smaller than 68 bytes")
+		return nil, errors.New("handshake return length smaller than 68 bytes")
 	}
 	if !bytes.Equal(infoHash[:], handshakeBuf[28:48]) {
-		return errors.New("info hash doens't match")
-	}
-	if !bytes.Equal(peerID[:], handshakeBuf[48:]) {
-		return errors.New("peer ID doesn't match")
+		return nil, errors.New("info hash doens't match")
 	}
 
-	return nil
+	return handshakeBuf[48:], nil
 }
 
 func (c *PeerClient) SendInterested() error {
