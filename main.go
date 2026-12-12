@@ -11,6 +11,7 @@ import (
 	"github.com/official-taufiq/LeechFree/announceres"
 	"github.com/official-taufiq/LeechFree/bencode"
 	"github.com/official-taufiq/LeechFree/httpconn"
+	"github.com/official-taufiq/LeechFree/tcphandshake"
 	"github.com/official-taufiq/LeechFree/torrent"
 	"github.com/official-taufiq/LeechFree/udpconn"
 )
@@ -48,8 +49,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(announceRes.Leechers)
-	fmt.Println(announceRes.Seeders)
+
+	if err = tcphandshake.Connect(announceRes.Peers[0], peerID, metaInfo); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func Announce(t *torrent.MetaInfo, peerID []byte) (*announceres.AnnounceRes, error) {
